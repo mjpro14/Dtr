@@ -2,9 +2,9 @@
  * CONFIGURATION
  */
 const CONFIG = {
-  GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycbwcnZQnTuNbZeL6vYg7DD6TJArzCZs9mw3qFbquuxeQX83klY4RqRG1rRAW_skcrJvTHQ/exec",
-  GOOGLE_SHEET_URL: "https://docs.google.com/spreadsheets/d/1dB9qFPYlkbvd4Fp1EahC2nciBf3HPUulgliV9k3p04c/edit?usp=sharing",
-  GOOGLE_SHEET_ID: "1dB9qFPYlkbvd4Fp1EahC2nciBf3HPUulgliV9k3p04c",
+  GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycbzdHxnUs48Kwl0PY4BFp9WJsxA8e9ivmQIkDgUoWEgQH3hUQqHCh54MK9KUvLWDeSTurw/exec",
+  GOOGLE_SHEET_URL: "https://docs.google.com/spreadsheets/d/1YHTg0anCqxFAfsPD8iDneYFY56Y_NyH5pg2NRN048c0/edit?usp=drivesdk",
+  GOOGLE_SHEET_ID: "1YHTg0anCqxFAfsPD8iDneYFY56Y_NyH5pg2NRN048c0",
   REQUIRE_GPS: false
 };
 
