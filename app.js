@@ -5,10 +5,7 @@ const CONFIG = {
   API_URL: "/api/dtr",
   GOOGLE_SHEET_URL: "https://docs.google.com/spreadsheets/d/1YHTg0anCqxFAfsPD8iDneYFY56Y_NyH5pg2NRN048c0/edit?usp=drivesdk",
   GOOGLE_SHEET_ID: "1YHTg0anCqxFAfsPD8iDneYFY56Y_NyH5pg2NRN048c0",
-  NOMINATIM_URL: "https://nominatim.openstreetmap.org/reverse",
-  NOMINATIM_EMAIL: "blaze1nee@gmail.com", // Opsyonal: ilagay ang contact email mo ayon sa Nominatim usage policy
-  REQUIRE_GPS: false,
-  MAX_GPS_ACCURACY_METERS: 200
+  REQUIRE_GPS: false
 };
 
 const locationState = {
@@ -17,8 +14,7 @@ const locationState = {
     lat: null,
     lng: null,
     accuracy: null,
-    address: "GPS unavailable",
-    mapsUrl: ""
+    address: "GPS unavailable"
   },
   ip: {
     address: "Unknown",
@@ -31,7 +27,6 @@ const locationState = {
 
 let adminPinSession = null;
 let cachedAdminLogs = [];
-let toastTimer = null;
 
 document.addEventListener("DOMContentLoaded", function () {
   startLiveClock();
@@ -86,18 +81,14 @@ async function detectBothLocations() {
   const text = document.getElementById("loc-text");
 
   if (dot) dot.className = "status-indicator pending";
-  if (text) text.textContent = "Acquiring OpenStreetMap GPS location & IP network info...";
+  if (text) text.textContent = "Acquiring GPS coordinates & IP network info...";
 
   try {
     await Promise.allSettled([fetchIpLocation(), fetchGpsLocation()]);
   } catch (e) {}
 
   const gpsSummary = locationState.gps.available
-    ? "GPS: " +
-      Number(locationState.gps.lat).toFixed(5) +
-      ", " +
-      Number(locationState.gps.lng).toFixed(5) +
-      (locationState.gps.accuracy ? " (±" + locationState.gps.accuracy + "m)" : "")
+    ? "GPS: " + Number(locationState.gps.lat).toFixed(5) + ", " + Number(locationState.gps.lng).toFixed(5)
     : "GPS: Denied/Unavailable";
 
   const cityPart = locationState.ip.city ? " (" + locationState.ip.city + ")" : "";
@@ -108,11 +99,7 @@ async function detectBothLocations() {
   }
 
   if (dot) {
-    const hasAny =
-      locationState.gps.available ||
-      (locationState.ip.address &&
-        locationState.ip.address !== "Unknown" &&
-        locationState.ip.address !== "Unavailable");
+    const hasAny = locationState.gps.available || (locationState.ip.address && locationState.ip.address !== "Unknown" && locationState.ip.address !== "Unavailable");
     dot.className = hasAny ? "status-indicator ready" : "status-indicator error";
   }
 }
@@ -143,189 +130,47 @@ async function fetchIpLocation() {
   }
 }
 
-function formatNominatimAddress(data, fallbackCoords) {
-  if (!data) return fallbackCoords;
-
-  const addr = data.address || {};
-  const streetPart =
-    addr.road ||
-    addr.pedestrian ||
-    addr.footway ||
-    addr.path ||
-    addr.street ||
-    "";
-
-  const barangayOrArea =
-    addr.neighbourhood ||
-    addr.suburb ||
-    addr.quarter ||
-    addr.village ||
-    addr.hamlet ||
-    "";
-
-  const cityOrTown =
-    addr.city ||
-    addr.municipality ||
-    addr.town ||
-    "";
-
-  const provinceOrRegion =
-    addr.state ||
-    addr.province ||
-    addr.region ||
-    "";
-
-  const parts = [];
-  if (streetPart) parts.push(streetPart);
-  if (barangayOrArea && barangayOrArea !== streetPart) parts.push(barangayOrArea);
-  if (cityOrTown && !parts.includes(cityOrTown)) parts.push(cityOrTown);
-  if (provinceOrRegion && !parts.includes(provinceOrRegion)) parts.push(provinceOrRegion);
-
-  if (parts.length > 0) {
-    return parts.join(", ");
-  }
-
-  return data.display_name || fallbackCoords;
-}
-
-async function reverseGeocodeNominatim(lat, lng) {
-  const numLat = Number(lat);
-  const numLng = Number(lng);
-  const fallbackCoords = numLat.toFixed(6) + ", " + numLng.toFixed(6);
-
-  if (!Number.isFinite(numLat) || !Number.isFinite(numLng)) {
-    return "Invalid GPS coordinates";
-  }
-
-  const controller = new AbortController();
-  const timer = setTimeout(function () { controller.abort(); }, 6000);
-
-  try {
-    let url =
-      CONFIG.NOMINATIM_URL +
-      "?format=jsonv2" +
-      "&lat=" + encodeURIComponent(numLat.toFixed(6)) +
-      "&lon=" + encodeURIComponent(numLng.toFixed(6)) +
-      "&zoom=18" +
-      "&addressdetails=1" +
-      "&accept-language=en";
-
-    if (CONFIG.NOMINATIM_EMAIL) {
-      url += "&email=" + encodeURIComponent(CONFIG.NOMINATIM_EMAIL);
-    }
-
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: {
-        "Accept": "application/json",
-        "Accept-Language": "en"
-      }
-    });
-    clearTimeout(timer);
-
-    if (!res.ok) {
-      return fallbackCoords;
-    }
-
-    const data = await res.json();
-    return formatNominatimAddress(data, fallbackCoords);
-  } catch (_) {
-    clearTimeout(timer);
-    return fallbackCoords;
-  }
-}
-
 function fetchGpsLocation() {
   return new Promise(function (resolve) {
-    locationState.gps.available = false;
-    locationState.gps.mapsUrl = "";
-    locationState.gps.accuracy = null;
-
     if (!("geolocation" in navigator)) {
+      locationState.gps.available = false;
       locationState.gps.address = "Geolocation not supported";
       return resolve();
     }
 
-    let settled = false;
-    let bestPosition = null;
-
-    const finalizeWithPosition = async function (pos) {
-      if (settled) return;
-      settled = true;
-      clearTimeout(fallbackTimer);
-
-      const latitude = pos.coords.latitude;
-      const longitude = pos.coords.longitude;
-      const accuracy = Math.round(pos.coords.accuracy || 0);
-
-      locationState.gps.available = true;
-      locationState.gps.lat = latitude;
-      locationState.gps.lng = longitude;
-      locationState.gps.accuracy = accuracy;
-      locationState.gps.mapsUrl =
-        "https://www.google.com/maps?q=" +
-        encodeURIComponent(latitude) +
-        "," +
-        encodeURIComponent(longitude);
-
-      locationState.gps.address = await reverseGeocodeNominatim(latitude, longitude);
-      resolve();
-    };
-
-    const failWithMessage = function (msg) {
-      if (settled) return;
-      settled = true;
-      clearTimeout(fallbackTimer);
-
-      if (bestPosition) {
-        finalizeWithPosition(bestPosition);
-        return;
-      }
-
-      locationState.gps.available = false;
-      locationState.gps.mapsUrl = "";
-      locationState.gps.address = msg;
-      resolve();
-    };
-
     const fallbackTimer = setTimeout(function () {
-      if (bestPosition) {
-        finalizeWithPosition(bestPosition);
-      } else {
-        failWithMessage("GPS timeout");
-      }
-    }, 10000);
+      resolve();
+    }, 8000);
 
     navigator.geolocation.getCurrentPosition(
-      function (pos) {
-        if (settled) return;
-        const acc = Number(pos.coords.accuracy || 999999);
+      async function (pos) {
+        clearTimeout(fallbackTimer);
+        const latitude = pos.coords.latitude;
+        const longitude = pos.coords.longitude;
+        const accuracy = pos.coords.accuracy;
 
-        if (!bestPosition || acc < Number(bestPosition.coords.accuracy || 999999)) {
-          bestPosition = pos;
-        }
+        locationState.gps.available = true;
+        locationState.gps.lat = latitude;
+        locationState.gps.lng = longitude;
+        locationState.gps.accuracy = Math.round(accuracy || 0);
 
-        if (acc <= CONFIG.MAX_GPS_ACCURACY_METERS) {
-          finalizeWithPosition(pos);
-        } else {
-          // Maghintay sandali hanggang matapos ang timeout kung may mas accurate pang reading
-          setTimeout(function () {
-            if (!settled && bestPosition) {
-              finalizeWithPosition(bestPosition);
-            }
-          }, 1500);
+        try {
+          const url = "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=" + latitude + "&lon=" + longitude;
+          const res = await fetch(url, { headers: { "Accept-Language": "en" } });
+          const geo = await res.json();
+          locationState.gps.address = geo.display_name || (latitude.toFixed(6) + ", " + longitude.toFixed(6));
+        } catch (_) {
+          locationState.gps.address = latitude.toFixed(6) + ", " + longitude.toFixed(6);
         }
+        resolve();
       },
       function (err) {
-        const errMsg =
-          "GPS Error: " + (err && err.message ? err.message : "Permission denied");
-        failWithMessage(errMsg);
+        clearTimeout(fallbackTimer);
+        locationState.gps.available = false;
+        locationState.gps.address = "GPS Error: " + (err && err.message ? err.message : "Permission denied");
+        resolve();
       },
-      {
-        enableHighAccuracy: true,
-        timeout: 9000,
-        maximumAge: 0
-      }
+      { enableHighAccuracy: true, timeout: 7000, maximumAge: 0 }
     );
   });
 }
@@ -340,9 +185,7 @@ async function callAppsScript(payload) {
       cache: "no-store"
     });
   } catch (err) {
-    throw new Error(
-      "Hindi ma-contact ang DTR API. I-check kung deployed ang Vercel project at may /api/dtr function."
-    );
+    throw new Error("Hindi ma-contact ang DTR API. I-check kung deployed ang Vercel project at may /api/dtr function.");
   }
 
   const responseText = await response.text();
@@ -350,11 +193,7 @@ async function callAppsScript(payload) {
   try {
     data = JSON.parse(responseText);
   } catch (err) {
-    throw new Error(
-      "Invalid API response (HTTP " +
-        response.status +
-        "). I-check ang Vercel Function Logs at GAS deployment."
-    );
+    throw new Error("Invalid API response (HTTP " + response.status + "). I-check ang Vercel Function Logs at GAS deployment.");
   }
 
   if (!response.ok) {
@@ -455,15 +294,15 @@ async function handlePunch(punchType) {
     return showToast("Please enter your Employee ID.", "error");
   }
 
+  if (CONFIG.REQUIRE_GPS && !locationState.gps.available) {
+    return showToast("GPS location is required. Please enable location permissions.", "error");
+  }
+
   const buttons = document.querySelectorAll(".punch-grid .btn");
   buttons.forEach(function (b) { b.disabled = true; });
 
   try {
     await detectBothLocations();
-
-    if (CONFIG.REQUIRE_GPS && !locationState.gps.available) {
-      return showToast("GPS location is required. Please enable location permissions.", "error");
-    }
 
     const payload = {
       action: "recordPunch",
@@ -477,10 +316,7 @@ async function handlePunch(punchType) {
     };
 
     const res = await callAppsScript(payload);
-    showToast(
-      punchType + " recorded for " + (res.employeeName || empId) + " at " + res.time,
-      "success"
-    );
+    showToast(punchType + " recorded for " + (res.employeeName || empId) + " at " + res.time, "success");
     document.getElementById("remarks").value = "";
     loadTodayLogs();
   } catch (err) {
@@ -493,23 +329,9 @@ async function handlePunch(punchType) {
 function showToast(message, type) {
   const toast = document.getElementById("toast");
   if (!toast) return;
-  if (toastTimer) clearTimeout(toastTimer);
   toast.textContent = message;
   toast.className = "toast " + type;
-  toastTimer = setTimeout(function () {
-    toast.classList.add("hidden");
-  }, 6000);
-}
-
-function buildMapsLink(coordsText) {
-  const match = String(coordsText || "").match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
-  if (!match) return "";
-  return (
-    "https://www.google.com/maps?q=" +
-    encodeURIComponent(match[1]) +
-    "," +
-    encodeURIComponent(match[2])
-  );
+  setTimeout(function () { toast.classList.add("hidden"); }, 6000);
 }
 
 async function loadTodayLogs() {
@@ -519,36 +341,25 @@ async function loadTodayLogs() {
     const res = await callAppsScript({ action: "getTodayLogs" });
     const logs = res.logs || [];
     if (!logs.length) {
-      tbody.innerHTML =
-        '<tr><td colspan="5" class="muted center">No punches recorded today.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" class="muted center">No punches recorded today.</td></tr>';
       return;
     }
     tbody.innerHTML = logs
       .map(function (row) {
-        const mapHref = buildMapsLink(row.gpsCoords);
-        const gpsHtml = mapHref
-          ? '<a href="' +
-            escapeHtml(mapHref) +
-            '" target="_blank" rel="noopener noreferrer">' +
-            escapeHtml(row.gpsCoords) +
-            "</a>"
-          : escapeHtml(row.gpsCoords);
-
         return (
           "<tr>" +
           "<td><strong>" + escapeHtml(row.time) + "</strong></td>" +
           "<td>" + escapeHtml(row.empId) + " - " + escapeHtml(row.name) + "</td>" +
           "<td>" + formatActionTag(row.punchType) + "</td>" +
           "<td>" + escapeHtml(row.workMode) + "</td>" +
-          "<td><div><small><strong>GPS:</strong> " + gpsHtml + "</small></div>" +
+          "<td><div><small><strong>GPS:</strong> " + escapeHtml(row.gpsCoords) + "</small></div>" +
           "<div><small><strong>IP:</strong> " + escapeHtml(row.ipAddress) + "</small></div></td>" +
           "</tr>"
         );
       })
       .join("");
   } catch (err) {
-    tbody.innerHTML =
-      '<tr><td colspan="5" class="muted center">Unable to load today logs yet.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" class="muted center">Unable to load today logs yet.</td></tr>';
   }
 }
 
@@ -576,22 +387,12 @@ function renderAdminLogs(logs) {
   document.getElementById("record-count").textContent = logs.length + " records";
 
   if (!logs.length) {
-    tbody.innerHTML =
-      '<tr><td colspan="10" class="muted center">No matching records found.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="muted center">No matching records found.</td></tr>';
     return;
   }
 
   tbody.innerHTML = logs
     .map(function (r) {
-      const mapHref = buildMapsLink(r.gpsCoords);
-      const coordsHtml = mapHref
-        ? '<a href="' +
-          escapeHtml(mapHref) +
-          '" target="_blank" rel="noopener noreferrer">' +
-          escapeHtml(r.gpsCoords) +
-          "</a>"
-        : escapeHtml(r.gpsCoords);
-
       return (
         "<tr>" +
         "<td>" + escapeHtml(r.date) + "</td>" +
@@ -600,7 +401,7 @@ function renderAdminLogs(logs) {
         "<td>" + escapeHtml(r.name) + "</td>" +
         "<td>" + formatActionTag(r.punchType) + "</td>" +
         "<td>" + escapeHtml(r.workMode) + "</td>" +
-        "<td><div><strong>" + coordsHtml + "</strong></div>" +
+        "<td><div><strong>" + escapeHtml(r.gpsCoords) + "</strong></div>" +
         '<small class="muted">' + escapeHtml(r.gpsAddress) + "</small></td>" +
         "<td><div><strong>" + escapeHtml(r.ipAddress) + "</strong></div>" +
         '<small class="muted">' + escapeHtml(r.ipLocation) + "</small></td>" +
@@ -616,37 +417,21 @@ function exportAdminCsv() {
 
   const headers = [
     "Date", "Time", "Employee ID", "Name", "Action",
-    "Work Mode", "GPS Coordinates", "GPS Address", "Google Maps Link",
-    "IP Address", "IP Location", "Remarks"
+    "Work Mode", "GPS Coordinates", "GPS Address", "IP Address", "IP Location", "Remarks"
   ];
 
   const rows = cachedAdminLogs.map(function (r) {
     return [
-      r.date,
-      r.time,
-      r.empId,
-      r.name,
-      r.punchType,
-      r.workMode,
-      r.gpsCoords,
-      r.gpsAddress,
-      buildMapsLink(r.gpsCoords),
-      r.ipAddress,
-      r.ipLocation,
-      r.remarks
+      r.date, r.time, r.empId, r.name, r.punchType,
+      r.workMode, r.gpsCoords, r.gpsAddress, r.ipAddress, r.ipLocation, r.remarks
     ];
   });
 
   const csvContent =
     "data:text/csv;charset=utf-8," +
-    [headers]
-      .concat(rows)
+    [headers].concat(rows)
       .map(function (e) {
-        return e
-          .map(function (v) {
-            return '"' + String(v || "").replace(/"/g, '""') + '"';
-          })
-          .join(",");
+        return e.map(function (v) { return '"' + String(v || "").replace(/"/g, '""') + '"'; }).join(",");
       })
       .join("\n");
 
@@ -660,12 +445,8 @@ function exportAdminCsv() {
 
 function formatActionTag(type) {
   const t = String(type || "").toUpperCase();
-  if (t.indexOf("IN") !== -1 && t.indexOf("BREAK") === -1) {
-    return '<span class="tag tag-in">' + escapeHtml(t) + "</span>";
-  }
-  if (t.indexOf("OUT") !== -1 && t.indexOf("BREAK") === -1) {
-    return '<span class="tag tag-out">' + escapeHtml(t) + "</span>";
-  }
+  if (t.indexOf("IN") !== -1 && t.indexOf("BREAK") === -1) return '<span class="tag tag-in">' + escapeHtml(t) + "</span>";
+  if (t.indexOf("OUT") !== -1 && t.indexOf("BREAK") === -1) return '<span class="tag tag-out">' + escapeHtml(t) + "</span>";
   return '<span class="tag tag-break">' + escapeHtml(t) + "</span>";
 }
 
@@ -675,5 +456,5 @@ function escapeHtml(str) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
-}
-  
+                                                        }
+                              
