@@ -3,7 +3,7 @@
  * Replace GAS_WEB_APP_URL with your deployed Google Apps Script Web App URL.
  */
 const CONFIG = {
-  GAS_WEB_APP_URL: "https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec",
+  GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycbxPBJKn51tXjXtjobURjHfvq5T0vQN7YQqt1Vqk8WKXjv1iUlp8bVubxUl1jZEEnuSyaw/exec",
   REQUIRE_GPS: false // Set true to block punches if browser GPS is denied
 };
 
