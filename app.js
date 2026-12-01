@@ -5,7 +5,7 @@ const CONFIG = {
   API_URL: "/api/dtr",
   GOOGLE_SHEET_URL: "https://docs.google.com/spreadsheets/d/1YHTg0anCqxFAfsPD8iDneYFY56Y_NyH5pg2NRN048c0/edit?usp=drivesdk",
   GOOGLE_SHEET_ID: "1YHTg0anCqxFAfsPD8iDneYFY56Y_NyH5pg2NRN048c0",
-  REQUIRE_GPS: false,
+  REQUIRE_GPS: true,
   TARGET_GPS_ACCURACY_METERS: 25,
   GPS_MAX_WAIT_MS: 12000
 };
