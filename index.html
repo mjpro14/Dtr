@@ -29,8 +29,8 @@
 
         <div class="location-pill" id="location-status">
           <span class="status-indicator pending" id="loc-dot"></span>
-          <span id="loc-text">Detecting GPS &amp; IP location...</span>
-          <button type="button" id="btn-refresh-loc" class="btn-icon" title="Refresh Location">&#8635;</button>
+          <span id="loc-text">Detecting device GPS location...</span>
+          <button type="button" id="btn-refresh-loc" class="btn-icon" title="Refresh Device GPS">&#8635;</button>
         </div>
 
         <form id="dtr-form" class="dtr-form">
@@ -95,7 +95,7 @@
                 <th>Employee</th>
                 <th>Action</th>
                 <th>Mode</th>
-                <th>Location (GPS + IP)</th>
+                <th>Device GPS Location</th>
               </tr>
             </thead>
             <tbody id="today-logs-body">
@@ -164,13 +164,12 @@
                   <th>Name</th>
                   <th>Action</th>
                   <th>Work Mode</th>
-                  <th>GPS Coordinates &amp; Address</th>
-                  <th>IP &amp; Network</th>
+                  <th>Device GPS Coordinates &amp; Address</th>
                   <th>Remarks</th>
                 </tr>
               </thead>
               <tbody id="admin-logs-body">
-                <tr><td colspan="9" class="muted center">Loading records...</td></tr>
+                <tr><td colspan="8" class="muted center">Loading records...</td></tr>
               </tbody>
             </table>
           </div>

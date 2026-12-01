@@ -218,7 +218,7 @@ function handleGetTodayLogs(ss, tz) {
         punchType: String(r[5] || ""),
         workMode: String(r[6] || ""),
         gpsCoords: String(r[7] || ""),
-        ipAddress: String(r[9] || "")
+        gpsAddress: String(r[8] || "")
       });
     }
   }
@@ -239,6 +239,16 @@ function handleRecordPunch(ss, tz, payload) {
   }
   if (!punchType) {
     return jsonResponse({ success: false, message: "Punch type is required." });
+  }
+
+  const loc = payload.location || {};
+  const gps = loc.gps || {};
+
+  if (!gps.available || gps.lat == null || gps.lng == null) {
+    return jsonResponse({
+      success: false,
+      message: "Device GPS location is required. Please turn on GPS and allow browser location."
+    });
   }
 
   const emp = findEmployee(ss, empId);
@@ -263,17 +273,9 @@ function handleRecordPunch(ss, tz, payload) {
   const dateStr = formatDateYmd(now, tz);
   const timeStr = formatTime12h(now, tz);
 
-  const loc = payload.location || {};
-  const gps = loc.gps || {};
-  const ip = loc.ip || {};
-
-  const gpsCoords = gps.available && gps.lat != null && gps.lng != null
-    ? Number(gps.lat).toFixed(6) + ", " + Number(gps.lng).toFixed(6)
-    : "Unavailable";
-  const gpsAddress = String(gps.address || "GPS unavailable");
-  const ipAddress = String(ip.address || "Unknown");
-  const ipParts = [ip.city, ip.region, ip.country].filter(function (x) { return x && String(x).trim() !== ""; });
-  const ipLocation = ipParts.length ? ipParts.join(", ") : String(ip.isp || "");
+  const accSuffix = gps.accuracy != null ? " (±" + Math.round(Number(gps.accuracy)) + "m)" : "";
+  const gpsCoords = Number(gps.lat).toFixed(6) + ", " + Number(gps.lng).toFixed(6) + accSuffix;
+  const gpsAddress = String(gps.address || gpsCoords);
 
   logSheet.appendRow([
     isoStr,
@@ -285,8 +287,8 @@ function handleRecordPunch(ss, tz, payload) {
     workMode,
     gpsCoords,
     gpsAddress,
-    ipAddress,
-    ipLocation,
+    "Device GPS Only",
+    "Device GPS Only",
     remarks
   ]);
 
@@ -351,4 +353,49 @@ function handleAdminGetLogs(ss, tz, payload) {
       time: timeStr,
       empId: empId,
       name: name,
-      punchType: String
+      punchType: String(r[5] || ""),
+      workMode: String(r[6] || ""),
+      gpsCoords: String(r[7] || ""),
+      gpsAddress: String(r[8] || ""),
+      remarks: String(r[11] || "")
+    });
+  }
+
+  logs.reverse();
+  return jsonResponse({ success: true, logs: logs });
+}
+
+function handleAdminSaveEmployee(ss, payload) {
+  const adminPin = String(payload.adminPin || "").trim();
+  const expectedPin = getAdminPin(ss);
+
+  if (!adminPin || adminPin !== expectedPin) {
+    return jsonResponse({ success: false, message: "Unauthorized: Invalid Admin PIN." });
+  }
+
+  const empId = String(payload.empId || "").trim().toUpperCase();
+  const fullName = String(payload.name || "").trim();
+  const department = String(payload.department || "").trim();
+  const pin = String(payload.pin || "").trim();
+
+  if (!empId || !fullName) {
+    return jsonResponse({ success: false, message: "Employee ID and Full Name are required." });
+  }
+
+  let empSheet = ss.getSheetByName(SHEET_EMPLOYEES);
+  if (!empSheet) {
+    setupDatabase();
+    empSheet = ss.getSheetByName(SHEET_EMPLOYEES);
+  }
+
+  const existing = findEmployee(ss, empId);
+  if (existing) {
+    empSheet.getRange(existing.rowIndex, 1, 1, 5).setValues([
+      [empId, fullName, department, pin, "ACTIVE"]
+    ]);
+    return jsonResponse({ success: true, message: "Updated employee " + empId + " (" + fullName + ")." });
+  } else {
+    empSheet.appendRow([empId, fullName, department, pin, "ACTIVE"]);
+    return jsonResponse({ success: true, message: "Added new employee " + empId + " (" + fullName + ")." });
+  }
+}

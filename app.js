@@ -6,8 +6,9 @@ const CONFIG = {
   GOOGLE_SHEET_URL: "https://docs.google.com/spreadsheets/d/1YHTg0anCqxFAfsPD8iDneYFY56Y_NyH5pg2NRN048c0/edit?usp=drivesdk",
   GOOGLE_SHEET_ID: "1YHTg0anCqxFAfsPD8iDneYFY56Y_NyH5pg2NRN048c0",
   REQUIRE_GPS: true,
-  TARGET_GPS_ACCURACY_METERS: 25,
-  GPS_MAX_WAIT_MS: 12000
+  TARGET_GPS_ACCURACY_METERS: 30,
+  MAX_ALLOWED_ACCURACY_M: 1000,
+  GPS_MAX_WAIT_MS: 15000
 };
 
 const locationState = {
@@ -16,14 +17,7 @@ const locationState = {
     lat: null,
     lng: null,
     accuracy: null,
-    address: "GPS unavailable"
-  },
-  ip: {
-    address: "Unknown",
-    city: "",
-    region: "",
-    country: "",
-    isp: ""
+    address: "Acquiring device GPS..."
   }
 };
 
@@ -35,7 +29,7 @@ document.addEventListener("DOMContentLoaded", function () {
   initTabs();
   bindEvents();
   syncAdminUserFilterInput();
-  detectBothLocations();
+  detectDeviceLocation();
   loadTodayLogs();
 });
 
@@ -79,68 +73,38 @@ function initTabs() {
   });
 }
 
-async function detectBothLocations() {
+async function detectDeviceLocation() {
   const dot = document.getElementById("loc-dot");
   const text = document.getElementById("loc-text");
 
   if (dot) dot.className = "status-indicator pending";
-  if (text) text.textContent = "Acquiring high-accuracy GPS & IP network info...";
+  if (text) text.textContent = "Getting device GPS location...";
 
-  try {
-    await Promise.allSettled([fetchIpLocation(), fetchGpsLocation()]);
-  } catch (e) {}
+  await fetchGpsLocation();
 
-  const accSuffix = locationState.gps.accuracy != null ? " (±" + locationState.gps.accuracy + "m)" : "";
-  const gpsSummary = locationState.gps.available
-    ? "GPS: " + Number(locationState.gps.lat).toFixed(6) + ", " + Number(locationState.gps.lng).toFixed(6) + accSuffix
-    : "GPS: " + (locationState.gps.address || "Denied/Unavailable");
-
-  const cityPart = locationState.ip.city ? " (" + locationState.ip.city + ")" : "";
-  const ipSummary = "IP: " + locationState.ip.address + cityPart;
-
-  if (text) {
-    text.textContent = gpsSummary + " | " + ipSummary;
-  }
-
-  if (dot) {
-    const hasAny =
-      locationState.gps.available ||
-      (locationState.ip.address &&
-        locationState.ip.address !== "Unknown" &&
-        locationState.ip.address !== "Unavailable");
-    dot.className = hasAny ? "status-indicator ready" : "status-indicator error";
-  }
-}
-
-async function fetchIpLocation() {
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(function () { controller.abort(); }, 5000);
-    const res = await fetch("https://ipapi.co/json/", { signal: controller.signal });
-    clearTimeout(timer);
-    if (!res.ok) throw new Error("ipapi failed");
-    const data = await res.json();
-    locationState.ip = {
-      address: data.ip || "Unknown",
-      city: data.city || "",
-      region: data.region || "",
-      country: data.country_name || "",
-      isp: data.org || ""
-    };
-  } catch (err) {
-    try {
-      const res2 = await fetch("https://api.ipify.org?format=json");
-      const data2 = await res2.json();
-      locationState.ip.address = data2.ip || "Unavailable";
-    } catch (_) {
-      locationState.ip.address = "Unavailable";
+  if (locationState.gps.available) {
+    const accSuffix = locationState.gps.accuracy != null ? " (±" + locationState.gps.accuracy + "m)" : "";
+    if (text) {
+      text.textContent =
+        "Device GPS: " +
+        Number(locationState.gps.lat).toFixed(6) +
+        ", " +
+        Number(locationState.gps.lng).toFixed(6) +
+        accSuffix +
+        " — " +
+        locationState.gps.address;
     }
+    if (dot) dot.className = "status-indicator ready";
+  } else {
+    if (text) {
+      text.textContent = "Device GPS Unavailable: " + locationState.gps.address;
+    }
+    if (dot) dot.className = "status-indicator error";
   }
 }
 
-async function reverseGeocode(latitude, longitude, accuracy) {
+async function reverseGeocode(latitude, longitude) {
   const coordFallback = latitude.toFixed(6) + ", " + longitude.toFixed(6);
-  const accTag = accuracy ? " [±" + accuracy + "m]" : "";
   try {
     const controller = new AbortController();
     const timer = setTimeout(function () { controller.abort(); }, 5000);
@@ -156,10 +120,9 @@ async function reverseGeocode(latitude, longitude, accuracy) {
     clearTimeout(timer);
     if (!res.ok) throw new Error("Geocode failed");
     const geo = await res.json();
-    const label = geo && geo.display_name ? geo.display_name : coordFallback;
-    return label + accTag;
+    return geo && geo.display_name ? geo.display_name : coordFallback;
   } catch (_) {
-    return coordFallback + accTag;
+    return coordFallback;
   }
 }
 
@@ -167,8 +130,10 @@ function fetchGpsLocation() {
   return new Promise(async function (resolve) {
     if (!("geolocation" in navigator)) {
       locationState.gps.available = false;
+      locationState.gps.lat = null;
+      locationState.gps.lng = null;
       locationState.gps.accuracy = null;
-      locationState.gps.address = "Geolocation not supported";
+      locationState.gps.address = "Geolocation not supported by this browser.";
       return resolve();
     }
 
@@ -177,8 +142,10 @@ function fetchGpsLocation() {
         const perm = await navigator.permissions.query({ name: "geolocation" });
         if (perm.state === "denied") {
           locationState.gps.available = false;
+          locationState.gps.lat = null;
+          locationState.gps.lng = null;
           locationState.gps.accuracy = null;
-          locationState.gps.address = "Location permission denied in browser";
+          locationState.gps.address = "Location blocked. Allow location access in browser & turn on Device GPS.";
           return resolve();
         }
       } catch (_) {}
@@ -209,7 +176,7 @@ function fetchGpsLocation() {
       locationState.gps.lat = latitude;
       locationState.gps.lng = longitude;
       locationState.gps.accuracy = accuracy;
-      locationState.gps.address = await reverseGeocode(latitude, longitude, accuracy);
+      locationState.gps.address = await reverseGeocode(latitude, longitude);
       resolve();
     }
 
@@ -221,8 +188,10 @@ function fetchGpsLocation() {
         if (!settled) {
           settled = true;
           locationState.gps.available = false;
+          locationState.gps.lat = null;
+          locationState.gps.lng = null;
           locationState.gps.accuracy = null;
-          locationState.gps.address = "GPS timeout (enable GPS or move near open area)";
+          locationState.gps.address = "Unable to lock device GPS. Turn on GPS/Location Services and tap refresh.";
           resolve();
         }
       }
@@ -230,9 +199,10 @@ function fetchGpsLocation() {
 
     watchId = navigator.geolocation.watchPosition(
       function (pos) {
-        const acc = typeof pos.coords.accuracy === "number" && pos.coords.accuracy > 0
-          ? pos.coords.accuracy
-          : Infinity;
+        const acc =
+          typeof pos.coords.accuracy === "number" && pos.coords.accuracy > 0
+            ? pos.coords.accuracy
+            : Infinity;
 
         if (!bestPos || acc < bestPos.coords.accuracy) {
           bestPos = pos;
@@ -252,8 +222,11 @@ function fetchGpsLocation() {
         if (watchId !== null) navigator.geolocation.clearWatch(watchId);
         clearTimeout(maxWaitTimer);
         locationState.gps.available = false;
+        locationState.gps.lat = null;
+        locationState.gps.lng = null;
         locationState.gps.accuracy = null;
-        locationState.gps.address = "GPS Error: " + (err && err.message ? err.message : "Permission denied");
+        locationState.gps.address =
+          err && err.message ? err.message : "Permission denied or Device GPS is turned off.";
         resolve();
       },
       {
@@ -314,7 +287,7 @@ function syncAdminUserFilterInput() {
 function bindEvents() {
   const refreshLocBtn = document.getElementById("btn-refresh-loc");
   if (refreshLocBtn) {
-    refreshLocBtn.addEventListener("click", detectBothLocations);
+    refreshLocBtn.addEventListener("click", detectDeviceLocation);
   }
 
   const reloadTodayBtn = document.getElementById("btn-reload-today");
@@ -417,10 +390,20 @@ async function handlePunch(punchType) {
   buttons.forEach(function (b) { b.disabled = true; });
 
   try {
-    await detectBothLocations();
+    await detectDeviceLocation();
 
     if (CONFIG.REQUIRE_GPS && !locationState.gps.available) {
-      throw new Error("GPS location is required. Please enable location permissions.");
+      throw new Error("Device GPS is required. Please enable Location/GPS on your device and allow browser permission.");
+    }
+
+    if (
+      CONFIG.REQUIRE_GPS &&
+      locationState.gps.accuracy &&
+      locationState.gps.accuracy > CONFIG.MAX_ALLOWED_ACCURACY_M
+    ) {
+      throw new Error(
+        "Device GPS accuracy is too weak (±" + locationState.gps.accuracy + "m). Please enable Precise GPS."
+      );
     }
 
     const payload = {
@@ -431,7 +414,9 @@ async function handlePunch(punchType) {
       workMode: workMode,
       remarks: remarks,
       clientTimestamp: new Date().toISOString(),
-      location: locationState
+      location: {
+        gps: locationState.gps
+      }
     };
 
     const res = await callAppsScript(payload);
@@ -472,7 +457,7 @@ async function loadTodayLogs() {
           "<td>" + formatActionTag(row.punchType) + "</td>" +
           "<td>" + escapeHtml(row.workMode) + "</td>" +
           "<td><div><small><strong>GPS:</strong> " + escapeHtml(row.gpsCoords) + "</small></div>" +
-          "<div><small><strong>IP:</strong> " + escapeHtml(row.ipAddress) + "</small></div></td>" +
+          "<div><small class=\"muted\">" + escapeHtml(row.gpsAddress || "") + "</small></div></td>" +
           "</tr>"
         );
       })
@@ -510,7 +495,7 @@ function renderAdminLogs(logs) {
   document.getElementById("record-count").textContent = logs.length + " records";
 
   if (!logs.length) {
-    tbody.innerHTML = '<tr><td colspan="9" class="muted center">No matching records found.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" class="muted center">No matching records found.</td></tr>';
     return;
   }
 
@@ -526,8 +511,6 @@ function renderAdminLogs(logs) {
         "<td>" + escapeHtml(r.workMode) + "</td>" +
         "<td><div><strong>" + escapeHtml(r.gpsCoords) + "</strong></div>" +
         '<small class="muted">' + escapeHtml(r.gpsAddress) + "</small></td>" +
-        "<td><div><strong>" + escapeHtml(r.ipAddress) + "</strong></div>" +
-        '<small class="muted">' + escapeHtml(r.ipLocation) + "</small></td>" +
         "<td>" + escapeHtml(r.remarks) + "</td>" +
         "</tr>"
       );
@@ -540,13 +523,13 @@ function exportAdminCsv() {
 
   const headers = [
     "Date", "Time", "Employee ID", "Name", "Action",
-    "Work Mode", "GPS Coordinates", "GPS Address", "IP Address", "IP Location", "Remarks"
+    "Work Mode", "GPS Coordinates", "Device GPS Address", "Remarks"
   ];
 
   const rows = cachedAdminLogs.map(function (r) {
     return [
       r.date, r.time, r.empId, r.name, r.punchType,
-      r.workMode, r.gpsCoords, r.gpsAddress, r.ipAddress, r.ipLocation, r.remarks
+      r.workMode, r.gpsCoords, r.gpsAddress, r.remarks
     ];
   });
 
