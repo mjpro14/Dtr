@@ -2,7 +2,7 @@
  * CONFIGURATION
  */
 const CONFIG = {
-  GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycbxPBJKn51tXjXtjobURjHfvq5T0vQN7YQqt1Vqk8WKXjv1iUlp8bVubxUl1jZEEnuSyaw/exec",
+  GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycbynG4OkhkUMffpWaWfnEIYC2735UyDOwUDwoHfaQLWt39AcjY5KcwmzObCZFnDb_xek9g/exec",
   REQUIRE_GPS: false
 };
 
