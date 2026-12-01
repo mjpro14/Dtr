@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Daily Time Record (DTR) System</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo-dot"></span>
+      <h1>DTR Timekeeper</h1>
+    </div>
+    <nav class="nav-tabs">
+      <button id="tab-clock" class="tab-btn active" data-target="view-clock">Time Clock</button>
+      <button id="tab-admin" class="tab-btn" data-target="view-admin">Admin Panel</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- ==================== EMPLOYEE TIME CLOCK VIEW ==================== -->
+    <section id="view-clock" class="view active">
+      <div class="card clock-card">
+        <div class="live-clock">
+          <div id="live-date" class="date-text">Loading date...</div>
+          <div id="live-time" class="time-text">00:00:00</div>
+        </div>
+
+        <div class="location-pill" id="location-status">
+          <span class="status-indicator pending" id="loc-dot"></span>
+          <span id="loc-text">Detecting GPS &amp; IP location...</span>
+          <button type="button" id="btn-refresh-loc" class="btn-icon" title="Refresh Location">&#8635;</button>
+        </div>
+
+        <form id="dtr-form" class="dtr-form">
+          <div class="form-group">
+            <label for="emp-id">Employee ID</label>
+            <input type="text" id="emp-id" placeholder="e.g., EMP-001" required autocomplete="off" />
+          </div>
+
+          <div class="form-group">
+            <label for="emp-pin">4-Digit PIN (Optional / If Configured)</label>
+            <input type="password" id="emp-pin" placeholder="&#8226;&#8226;&#8226;&#8226;" maxlength="6" />
+          </div>
+
+          <div class="form-group">
+            <label for="work-mode">Work Location Mode</label>
+            <select id="work-mode">
+              <option value="On-Site / Office">On-Site / Office</option>
+              <option value="Work From Home">Work From Home</option>
+              <option value="Field / Client Visit">Field / Client Visit</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="remarks">Remarks (Optional)</label>
+            <input type="text" id="remarks" placeholder="Shift notes or task summary" />
+          </div>
+
+          <div class="punch-grid">
+            <button type="button" class="btn btn-in" data-action="TIME IN">
+              <span class="btn-title">TIME IN</span>
+              <span class="btn-sub">Start Shift</span>
+            </button>
+            <button type="button" class="btn btn-break-out" data-action="BREAK OUT">
+              <span class="btn-title">BREAK OUT</span>
+              <span class="btn-sub">Start Break</span>
+            </button>
+            <button type="button" class="btn btn-break-in" data-action="BREAK IN">
+              <span class="btn-title">BREAK IN</span>
+              <span class="btn-sub">End Break</span>
+            </button>
+            <button type="button" class="btn btn-out" data-action="TIME OUT">
+              <span class="btn-title">TIME OUT</span>
+              <span class="btn-sub">End Shift</span>
+            </button>
+          </div>
+        </form>
+
+        <div id="toast" class="toast hidden"></div>
+      </div>
+
+      <!-- Recent Activity for Current Session -->
+      <div class="card">
+        <div class="card-header">
+          <h2>Recent Logs (Today)</h2>
+          <button type="button" id="btn-reload-today" class="btn-secondary btn-sm">Refresh</button>
+        </div>
+        <div class="table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Employee</th>
+                <th>Action</th>
+                <th>Mode</th>
+                <th>Location (GPS + IP)</th>
+              </tr>
+            </thead>
+            <tbody id="today-logs-body">
+              <tr><td colspan="5" class="muted center">No records loaded yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== ADMIN DASHBOARD VIEW ==================== -->
+    <section id="view-admin" class="view">
+      <!-- Admin Login Gate -->
+      <div id="admin-login-box" class="card admin-gate">
+        <h2>Admin Authentication</h2>
+        <p class="muted">Enter the default Admin PIN configured in Google Apps Script.</p>
+        <form id="admin-login-form" class="inline-form">
+          <input type="password" id="admin-pin-input" placeholder="Enter Admin PIN" required />
+          <button type="submit" class="btn-primary">Unlock Admin</button>
+        </form>
+        <p id="admin-login-error" class="error-text hidden"></p>
+      </div>
+
+      <!-- Admin Content (Hidden until unlocked) -->
+      <div id="admin-dashboard" class="hidden">
+        <div class="admin-toolbar card">
+          <div class="toolbar-left">
+            <h2>Attendance Master Logs</h2>
+            <span class="badge" id="record-count">0 records</span>
+          </div>
+          <div class="toolbar-right">
+            <input type="date" id="filter-date" />
+            <input type="text" id="filter-emp" placeholder="Filter ID or Name..." />
+            <button type="button" id="btn-admin-refresh" class="btn-secondary">Filter / Reload</button>
+            <button type="button" id="btn-export-csv" class="btn-primary">Export CSV</button>
+            <button type="button" id="btn-admin-logout" class="btn-danger">Lock</button>
+          </div>
+        </div>
+
+        <!-- Quick Add Employee Card -->
+        <div class="card">
+          <h3>Register / Update Employee</h3>
+          <form id="add-emp-form" class="grid-form">
+            <input type="text" id="new-emp-id" placeholder="Employee ID (e.g., EMP-002)" required />
+            <input type="text" id="new-emp-name" placeholder="Full Name" required />
+            <input type="text" id="new-emp-dept" placeholder="Department" required />
+            <input type="text" id="new-emp-pin" placeholder="PIN (optional)" />
+            <button type="submit" class="btn-primary">Save Employee</button>
+          </form>
+        </div>
+
+        <!-- Master Table -->
+        <div class="card">
+          <div class="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Time</th>
+                  <th>Emp ID</th>
+                  <th>Name</th>
+                  <th>Action</th>
+                  <th>Work Mode</th>
+                  <th>GPS Coordinates &amp; Address</th>
+                  <th>IP &amp; Network</th>
+                  <th>Remarks</th>
+                </tr>
+              </thead>
+              <tbody id="admin-logs-body">
+                <tr><td colspan="9" class="muted center">Loading records...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
