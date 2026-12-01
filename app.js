@@ -2,7 +2,7 @@
  * CONFIGURATION
  */
 const CONFIG = {
-  GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycbzdHxnUs48Kwl0PY4BFp9WJsxA8e9ivmQIkDgUoWEgQH3hUQqHCh54MK9KUvLWDeSTurw/exec",
+  API_URL: "/api/dtr",
   GOOGLE_SHEET_URL: "https://docs.google.com/spreadsheets/d/1YHTg0anCqxFAfsPD8iDneYFY56Y_NyH5pg2NRN048c0/edit?usp=drivesdk",
   GOOGLE_SHEET_ID: "1YHTg0anCqxFAfsPD8iDneYFY56Y_NyH5pg2NRN048c0",
   REQUIRE_GPS: false
@@ -176,23 +176,29 @@ function fetchGpsLocation() {
 }
 
 async function callAppsScript(payload) {
-  const response = await fetch(CONFIG.GAS_WEB_APP_URL, {
-    method: "POST",
-    redirect: "follow",
-    headers: {
-      "Content-Type": "text/plain;charset=utf-8"
-    },
-    body: JSON.stringify(payload)
-  });
-
-  const text = await response.text();
-  let data;
+  let response;
   try {
-    data = JSON.parse(text);
-  } catch (e) {
-    throw new Error("Invalid response from Apps Script. Check deployment access ('Anyone').");
+    response = await fetch(CONFIG.API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      cache: "no-store"
+    });
+  } catch (err) {
+    throw new Error("Hindi ma-contact ang DTR API. I-check kung deployed ang Vercel project at may /api/dtr function.");
   }
 
+  const responseText = await response.text();
+  let data;
+  try {
+    data = JSON.parse(responseText);
+  } catch (err) {
+    throw new Error("Invalid API response (HTTP " + response.status + "). I-check ang Vercel Function Logs at GAS deployment.");
+  }
+
+  if (!response.ok) {
+    throw new Error(data.message || ("DTR API error: HTTP " + response.status));
+  }
   if (!data.success) {
     throw new Error(data.message || "Server returned an error.");
   }

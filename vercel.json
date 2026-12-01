@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "api/dtr.js": {
+      "maxDuration": 30
+    }
+  }
+}
