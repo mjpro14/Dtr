@@ -3,6 +3,8 @@
  */
 const CONFIG = {
   GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycbwcnZQnTuNbZeL6vYg7DD6TJArzCZs9mw3qFbquuxeQX83klY4RqRG1rRAW_skcrJvTHQ/exec",
+  GOOGLE_SHEET_URL: "https://docs.google.com/spreadsheets/d/1dB9qFPYlkbvd4Fp1EahC2nciBf3HPUulgliV9k3p04c/edit?usp=sharing",
+  GOOGLE_SHEET_ID: "1dB9qFPYlkbvd4Fp1EahC2nciBf3HPUulgliV9k3p04c",
   REQUIRE_GPS: false
 };
 
@@ -448,4 +450,5 @@ function escapeHtml(str) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
-}
+                                                        }
+                              
