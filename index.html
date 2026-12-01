@@ -127,7 +127,12 @@
             <span class="badge" id="record-count">0 records</span>
           </div>
           <div class="toolbar-right">
-            <input type="date" id="filter-date" />
+            <input type="date" id="filter-date-from" title="From Date" />
+            <input type="date" id="filter-date-to" title="To Date" />
+            <select id="filter-user-mode" title="User Filter Scope">
+              <option value="ALL">All Users</option>
+              <option value="SPECIFIC">Specific Employee</option>
+            </select>
             <input type="text" id="filter-emp" placeholder="Filter ID or Name..." />
             <button type="button" id="btn-admin-refresh" class="btn-secondary">Filter / Reload</button>
             <button type="button" id="btn-export-csv" class="btn-primary">Export CSV</button>

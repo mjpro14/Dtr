@@ -312,8 +312,22 @@ function handleAdminGetLogs(ss, tz, payload) {
     return jsonResponse({ success: true, logs: [] });
   }
 
-  const filterDate = String(payload.date || "").trim();
-  const filterQuery = String(payload.query || "").trim().toLowerCase();
+  let dateFrom = String(payload.dateFrom || payload.date || "").trim();
+  let dateTo = String(payload.dateTo || payload.date || "").trim();
+
+  if (dateFrom && !payload.dateTo && !payload.date) {
+    dateTo = "";
+  }
+
+  if (dateFrom && dateTo && dateFrom > dateTo) {
+    const tmp = dateFrom;
+    dateFrom = dateTo;
+    dateTo = tmp;
+  }
+
+  const userScope = String(payload.userScope || "ALL").trim().toUpperCase();
+  const filterQuery = userScope === "ALL" ? "" : String(payload.query || "").trim().toLowerCase();
+
   const rows = logSheet.getDataRange().getValues();
   const logs = [];
 
@@ -324,7 +338,9 @@ function handleAdminGetLogs(ss, tz, payload) {
     const empId = String(r[3] || "").trim();
     const name = String(r[4] || "").trim();
 
-    if (filterDate && dateStr !== filterDate) continue;
+    if (dateFrom && dateStr < dateFrom) continue;
+    if (dateTo && dateStr > dateTo) continue;
+
     if (filterQuery) {
       const hay = (empId + " " + name + " " + String(r[5] || "") + " " + String(r[6] || "")).toLowerCase();
       if (hay.indexOf(filterQuery) === -1) continue;
@@ -335,51 +351,4 @@ function handleAdminGetLogs(ss, tz, payload) {
       time: timeStr,
       empId: empId,
       name: name,
-      punchType: String(r[5] || ""),
-      workMode: String(r[6] || ""),
-      gpsCoords: String(r[7] || ""),
-      gpsAddress: String(r[8] || ""),
-      ipAddress: String(r[9] || ""),
-      ipLocation: String(r[10] || ""),
-      remarks: String(r[11] || "")
-    });
-  }
-
-  logs.reverse();
-  return jsonResponse({ success: true, logs: logs });
-}
-
-function handleAdminSaveEmployee(ss, payload) {
-  const adminPin = String(payload.adminPin || "").trim();
-  const expectedPin = getAdminPin(ss);
-
-  if (!adminPin || adminPin !== expectedPin) {
-    return jsonResponse({ success: false, message: "Unauthorized: Invalid Admin PIN." });
-  }
-
-  const empId = String(payload.empId || "").trim().toUpperCase();
-  const fullName = String(payload.name || "").trim();
-  const department = String(payload.department || "").trim();
-  const pin = String(payload.pin || "").trim();
-
-  if (!empId || !fullName) {
-    return jsonResponse({ success: false, message: "Employee ID and Full Name are required." });
-  }
-
-  let empSheet = ss.getSheetByName(SHEET_EMPLOYEES);
-  if (!empSheet) {
-    setupDatabase();
-    empSheet = ss.getSheetByName(SHEET_EMPLOYEES);
-  }
-
-  const existing = findEmployee(ss, empId);
-  if (existing) {
-    empSheet.getRange(existing.rowIndex, 1, 1, 5).setValues([
-      [empId, fullName, department, pin, "ACTIVE"]
-    ]);
-    return jsonResponse({ success: true, message: "Updated employee " + empId + " (" + fullName + ")." });
-  } else {
-    empSheet.appendRow([empId, fullName, department, pin, "ACTIVE"]);
-    return jsonResponse({ success: true, message: "Added new employee " + empId + " (" + fullName + ")." });
-  }
-}
+      punchType: String
