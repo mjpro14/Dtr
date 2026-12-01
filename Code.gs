@@ -1,158 +1,286 @@
-/**
- * DTR System - Google Apps Script Backend
- * Sheets Auto-Created:
- *  1. Logs      (Attendance records with GPS + IP data)
- *  2. Employees (Employee directory & optional PINs)
- *  3. Settings  (Default Admin configuration)
- */
-
 const SHEET_LOGS = "Logs";
 const SHEET_EMPLOYEES = "Employees";
 const SHEET_SETTINGS = "Settings";
-const DEFAULT_ADMIN_PIN = "1234"; // Change in the "Settings" tab after first run
+const DEFAULT_ADMIN_PIN = "1234";
+const SPREADSHEET_ID = "1YHTg0anCqxFAfsPD8iDneYFY56Y_NyH5pg2NRN048c0";
 
-/**
- * Run this once manually in Apps Script Editor to initialize sheets & default admin
- */
+function getTargetSpreadsheet() {
+  if (SPREADSHEET_ID && String(SPREADSHEET_ID).trim() !== "") {
+    return SpreadsheetApp.openById(String(SPREADSHEET_ID).trim());
+  }
+  const active = SpreadsheetApp.getActiveSpreadsheet();
+  if (active) return active;
+  throw new Error("Walang naka-set na SPREADSHEET_ID para sa standalone script.");
+}
+
+function jsonResponse(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
 function setupDatabase() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = getTargetSpreadsheet();
 
-  // 1. Logs Sheet
   let logSheet = ss.getSheetByName(SHEET_LOGS);
   if (!logSheet) {
     logSheet = ss.insertSheet(SHEET_LOGS);
-    logSheet.appendRow([
-      "TimestampISO",
-      "Date",
-      "Time",
-      "EmployeeID",
-      "EmployeeName",
-      "PunchType",
-      "WorkMode",
-      "GPS_Coordinates",
-      "GPS_Address",
-      "IP_Address",
-      "IP_Location",
-      "Remarks"
-    ]);
-    logSheet.setFrozenRows(1);
   }
+  const logHeaders = [
+    "TimestampISO",
+    "Date",
+    "Time",
+    "EmployeeID",
+    "EmployeeName",
+    "PunchType",
+    "WorkMode",
+    "GPS_Coords",
+    "GPS_Address",
+    "IP_Address",
+    "IP_Location",
+    "Remarks"
+  ];
+  if (logSheet.getLastRow() === 0) {
+    logSheet.appendRow(logHeaders);
+  } else {
+    logSheet.getRange(1, 1, 1, logHeaders.length).setValues([logHeaders]);
+  }
+  logSheet.setFrozenRows(1);
 
-  // 2. Employees Sheet
   let empSheet = ss.getSheetByName(SHEET_EMPLOYEES);
   if (!empSheet) {
     empSheet = ss.insertSheet(SHEET_EMPLOYEES);
-    empSheet.appendRow(["EmployeeID", "FullName", "Department", "PIN", "Status"]);
+  }
+  const empHeaders = ["EmployeeID", "FullName", "Department", "PIN", "Status"];
+  if (empSheet.getLastRow() === 0) {
+    empSheet.appendRow(empHeaders);
+  } else {
+    empSheet.getRange(1, 1, 1, empHeaders.length).setValues([empHeaders]);
+  }
+  empSheet.setFrozenRows(1);
+
+  if (empSheet.getLastRow() < 2) {
     empSheet.appendRow(["EMP-001", "Juan Dela Cruz", "Operations", "", "ACTIVE"]);
-    empSheet.setFrozenRows(1);
   }
 
-  // 3. Settings Sheet (Default Admin Setup)
-  let setSheet = ss.getSheetByName(SHEET_SETTINGS);
-  if (!setSheet) {
-    setSheet = ss.insertSheet(SHEET_SETTINGS);
-    setSheet.appendRow(["Key", "Value", "Description"]);
-    setSheet.appendRow(["ADMIN_PIN", DEFAULT_ADMIN_PIN, "PIN required to access Admin Dashboard"]);
-    setSheet.appendRow(["TIMEZONE", Session.getScriptTimeZone(), "Timezone for DTR timestamps"]);
-    setSheet.appendRow(["ALLOW_UNREGISTERED_IDS", "TRUE", "TRUE = auto-accept new IDs; FALSE = require Employees sheet entry"]);
-    setSheet.setFrozenRows(1);
+  let settingsSheet = ss.getSheetByName(SHEET_SETTINGS);
+  if (!settingsSheet) {
+    settingsSheet = ss.insertSheet(SHEET_SETTINGS);
   }
+  const settingsHeaders = ["Key", "Value"];
+  if (settingsSheet.getLastRow() === 0) {
+    settingsSheet.appendRow(settingsHeaders);
+  } else {
+    settingsSheet.getRange(1, 1, 1, settingsHeaders.length).setValues([settingsHeaders]);
+  }
+  settingsSheet.setFrozenRows(1);
+
+  const settingsData = settingsSheet.getDataRange().getValues();
+  let hasAdminPin = false;
+  for (let i = 1; i < settingsData.length; i++) {
+    if (String(settingsData[i][0]).trim() === "admin_pin") {
+      hasAdminPin = true;
+      break;
+    }
+  }
+  if (!hasAdminPin) {
+    settingsSheet.appendRow(["admin_pin", DEFAULT_ADMIN_PIN]);
+  }
+
+  const sheet1 = ss.getSheetByName("Sheet1");
+  if (sheet1 && ss.getSheets().length > 1) {
+    ss.deleteSheet(sheet1);
+  }
+
+  return { success: true, message: "Database setup completed." };
+}
+
+function getAdminPin(ss) {
+  const settingsSheet = ss.getSheetByName(SHEET_SETTINGS);
+  if (!settingsSheet) return DEFAULT_ADMIN_PIN;
+  const rows = settingsSheet.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][0]).trim() === "admin_pin") {
+      const val = String(rows[i][1]).trim();
+      if (val !== "") return val;
+    }
+  }
+  return DEFAULT_ADMIN_PIN;
+}
+
+function findEmployee(ss, empId) {
+  const empSheet = ss.getSheetByName(SHEET_EMPLOYEES);
+  if (!empSheet) return null;
+  const rows = empSheet.getDataRange().getValues();
+  const targetId = String(empId || "").trim().toUpperCase();
+  for (let i = 1; i < rows.length; i++) {
+    const id = String(rows[i][0] || "").trim().toUpperCase();
+    if (id === targetId) {
+      return {
+        rowIndex: i + 1,
+        empId: id,
+        fullName: String(rows[i][1] || "").trim(),
+        department: String(rows[i][2] || "").trim(),
+        pin: String(rows[i][3] || "").trim(),
+        status: String(rows[i][4] || "ACTIVE").trim().toUpperCase()
+      };
+    }
+  }
+  return null;
+}
+
+function formatDateYmd(dateObj, tz) {
+  return Utilities.formatDate(dateObj, tz, "yyyy-MM-dd");
+}
+
+function formatTime12h(dateObj, tz) {
+  return Utilities.formatDate(dateObj, tz, "hh:mm:ss a");
 }
 
 function doGet(e) {
-  return jsonResponse({
-    success: true,
-    message: "DTR Apps Script API is active. Use POST requests to interact."
-  });
+  try {
+    const ss = getTargetSpreadsheet();
+    return jsonResponse({
+      success: true,
+      message: "DTR Apps Script API is active.",
+      spreadsheetName: ss.getName()
+    });
+  } catch (err) {
+    return jsonResponse({
+      success: false,
+      message: err && err.message ? err.message : "Error in doGet"
+    });
+  }
 }
 
 function doPost(e) {
-  const lock = LockService.getScriptLock();
-  lock.tryLock(10000);
-
   try {
-    setupDatabase(); // Ensures sheets exist
-    const body = JSON.parse(e.postData.contents || "{}");
-    const action = body.action;
-
-    switch (action) {
-      case "recordPunch":
-        return handleRecordPunch(body);
-      case "getTodayLogs":
-        return handleGetTodayLogs();
-      case "adminGetLogs":
-        return handleAdminGetLogs(body);
-      case "adminSaveEmployee":
-        return handleAdminSaveEmployee(body);
-      default:
-        return jsonResponse({ success: false, message: "Unknown action: " + action });
+    if (!e || !e.postData || !e.postData.contents) {
+      return jsonResponse({ success: false, message: "Empty request body." });
     }
+
+    const payload = JSON.parse(e.postData.contents);
+    const action = String(payload.action || "").trim();
+    const ss = getTargetSpreadsheet();
+    const tz = ss.getSpreadsheetTimeZone() || Session.getScriptTimeZone() || "Asia/Manila";
+
+    if (action === "getTodayLogs") {
+      return handleGetTodayLogs(ss, tz);
+    }
+
+    if (action === "recordPunch") {
+      return handleRecordPunch(ss, tz, payload);
+    }
+
+    if (action === "adminGetLogs") {
+      return handleAdminGetLogs(ss, tz, payload);
+    }
+
+    if (action === "adminSaveEmployee") {
+      return handleAdminSaveEmployee(ss, payload);
+    }
+
+    return jsonResponse({ success: false, message: "Unknown action: " + action });
   } catch (err) {
-    return jsonResponse({ success: false, message: err.toString() });
-  } finally {
-    lock.releaseLock();
+    return jsonResponse({
+      success: false,
+      message: err && err.message ? err.message : "Unexpected server error."
+    });
   }
 }
 
-/* ==========================================================================
-   ACTION HANDLERS
-   ========================================================================== */
-function handleRecordPunch(body) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+function handleGetTodayLogs(ss, tz) {
   const logSheet = ss.getSheetByName(SHEET_LOGS);
-  const empSheet = ss.getSheetByName(SHEET_EMPLOYEES);
-  const settings = getSettingsMap();
-
-  const empId = String(body.empId || "").trim().toUpperCase();
-  const empPin = String(body.empPin || "").trim();
-  const punchType = String(body.punchType || "").trim().toUpperCase();
-  const workMode = String(body.workMode || "On-Site").trim();
-  const remarks = String(body.remarks || "").trim();
-
-  if (!empId || !punchType) {
-    return jsonResponse({ success: false, message: "Employee ID and Punch Type are required." });
+  if (!logSheet || logSheet.getLastRow() < 2) {
+    return jsonResponse({ success: true, logs: [] });
   }
 
-  // Validate employee against Employees sheet
-  const employee = findEmployee(empSheet, empId);
-  if (!employee && settings.ALLOW_UNREGISTERED_IDS !== "TRUE") {
-    return jsonResponse({ success: false, message: `Employee ID ${empId} is not registered.` });
-  }
-  if (employee) {
-    if (employee.status !== "ACTIVE") {
-      return jsonResponse({ success: false, message: `Employee ${empId} is inactive.` });
-    }
-    if (employee.pin && employee.pin !== empPin) {
-      return jsonResponse({ success: false, message: "Invalid Employee PIN." });
-    }
-  }
-
-  const tz = settings.TIMEZONE || Session.getScriptTimeZone();
   const now = new Date();
-  const dateStr = Utilities.formatDate(now, tz, "yyyy-MM-dd");
-  const timeStr = Utilities.formatDate(now, tz, "hh:mm:ss a");
-  const isoStr = now.toISOString();
+  const todayStr = formatDateYmd(now, tz);
+  const rows = logSheet.getDataRange().getValues();
+  const logs = [];
 
-  // Extract Both GPS & IP Location Details
-  const loc = body.location || {};
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
+    let rowDateStr = "";
+    if (r[1] instanceof Date) {
+      rowDateStr = formatDateYmd(r[1], tz);
+    } else {
+      rowDateStr = String(r[1] || "").trim();
+    }
+
+    if (rowDateStr === todayStr) {
+      let timeStr = r[2] instanceof Date ? formatTime12h(r[2], tz) : String(r[2] || "");
+      logs.push({
+        time: timeStr,
+        empId: String(r[3] || ""),
+        name: String(r[4] || ""),
+        punchType: String(r[5] || ""),
+        workMode: String(r[6] || ""),
+        gpsCoords: String(r[7] || ""),
+        ipAddress: String(r[9] || "")
+      });
+    }
+  }
+
+  logs.reverse();
+  return jsonResponse({ success: true, logs: logs });
+}
+
+function handleRecordPunch(ss, tz, payload) {
+  const empId = String(payload.empId || "").trim().toUpperCase();
+  const empPin = String(payload.empPin || "").trim();
+  const punchType = String(payload.punchType || "").trim().toUpperCase();
+  const workMode = String(payload.workMode || "On-Site / Office").trim();
+  const remarks = String(payload.remarks || "").trim();
+
+  if (!empId) {
+    return jsonResponse({ success: false, message: "Employee ID is required." });
+  }
+  if (!punchType) {
+    return jsonResponse({ success: false, message: "Punch type is required." });
+  }
+
+  const emp = findEmployee(ss, empId);
+  if (!emp) {
+    return jsonResponse({ success: false, message: "Employee ID '" + empId + "' not found." });
+  }
+  if (emp.status !== "ACTIVE") {
+    return jsonResponse({ success: false, message: "Employee '" + empId + "' is not ACTIVE." });
+  }
+  if (emp.pin !== "" && emp.pin !== empPin) {
+    return jsonResponse({ success: false, message: "Invalid 4-digit PIN for " + empId + "." });
+  }
+
+  let logSheet = ss.getSheetByName(SHEET_LOGS);
+  if (!logSheet) {
+    setupDatabase();
+    logSheet = ss.getSheetByName(SHEET_LOGS);
+  }
+
+  const now = new Date();
+  const isoStr = now.toISOString();
+  const dateStr = formatDateYmd(now, tz);
+  const timeStr = formatTime12h(now, tz);
+
+  const loc = payload.location || {};
   const gps = loc.gps || {};
   const ip = loc.ip || {};
 
-  const gpsCoords = gps.available && gps.lat != null
-    ? `${Number(gps.lat).toFixed(6)}, ${Number(gps.lng).toFixed(6)} (±${gps.accuracy || 0}m)`
+  const gpsCoords = gps.available && gps.lat != null && gps.lng != null
+    ? Number(gps.lat).toFixed(6) + ", " + Number(gps.lng).toFixed(6)
     : "Unavailable";
-  const gpsAddress = gps.address || "N/A";
-  const ipAddress = ip.address || "Unknown";
-  const ipLocation = [ip.city, ip.region, ip.country, ip.isp].filter(Boolean).join(", ") || "N/A";
-
-  const empName = employee ? employee.name : "Unregistered User";
+  const gpsAddress = String(gps.address || "GPS unavailable");
+  const ipAddress = String(ip.address || "Unknown");
+  const ipParts = [ip.city, ip.region, ip.country].filter(function (x) { return x && String(x).trim() !== ""; });
+  const ipLocation = ipParts.length ? ipParts.join(", ") : String(ip.isp || "");
 
   logSheet.appendRow([
     isoStr,
     dateStr,
     timeStr,
-    empId,
-    empName,
+    emp.empId,
+    emp.fullName,
     punchType,
     workMode,
     gpsCoords,
@@ -164,156 +292,94 @@ function handleRecordPunch(body) {
 
   return jsonResponse({
     success: true,
-    message: "Punch recorded successfully.",
-    employeeName: empName,
+    employeeName: emp.fullName,
     date: dateStr,
-    time: timeStr
+    time: timeStr,
+    punchType: punchType
   });
 }
 
-function handleGetTodayLogs() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const logSheet = ss.getSheetByName(SHEET_LOGS);
-  const settings = getSettingsMap();
-  const tz = settings.TIMEZONE || Session.getScriptTimeZone();
-  const todayStr = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd");
+function handleAdminGetLogs(ss, tz, payload) {
+  const adminPin = String(payload.adminPin || "").trim();
+  const expectedPin = getAdminPin(ss);
 
-  const data = logSheet.getDataRange().getValues();
-  const logs = [];
-
-  for (let i = data.length - 1; i >= 1; i--) {
-    const rowDate = formatCellDate(data[i][1], tz);
-    if (rowDate === todayStr) {
-      logs.push(mapRowToLogObject(data[i], tz));
-    }
-    if (logs.length >= 25) break; // Limit public feed to latest 25
-  }
-
-  return jsonResponse({ success: true, logs });
-}
-
-function handleAdminGetLogs(body) {
-  if (!verifyAdminPin(body.adminPin)) {
+  if (!adminPin || adminPin !== expectedPin) {
     return jsonResponse({ success: false, message: "Invalid Admin PIN." });
   }
 
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
   const logSheet = ss.getSheetByName(SHEET_LOGS);
-  const settings = getSettingsMap();
-  const tz = settings.TIMEZONE || Session.getScriptTimeZone();
+  if (!logSheet || logSheet.getLastRow() < 2) {
+    return jsonResponse({ success: true, logs: [] });
+  }
 
-  const filterDate = String(body.date || "").trim();
-  const query = String(body.query || "").trim().toLowerCase();
-
-  const data = logSheet.getDataRange().getValues();
+  const filterDate = String(payload.date || "").trim();
+  const filterQuery = String(payload.query || "").trim().toLowerCase();
+  const rows = logSheet.getDataRange().getValues();
   const logs = [];
 
-  for (let i = data.length - 1; i >= 1; i--) {
-    const item = mapRowToLogObject(data[i], tz);
-    if (filterDate && item.date !== filterDate) continue;
-    if (
-      query &&
-      !item.empId.toLowerCase().includes(query) &&
-      !item.name.toLowerCase().includes(query)
-    ) {
-      continue;
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
+    const dateStr = r[1] instanceof Date ? formatDateYmd(r[1], tz) : String(r[1] || "").trim();
+    const timeStr = r[2] instanceof Date ? formatTime12h(r[2], tz) : String(r[2] || "").trim();
+    const empId = String(r[3] || "").trim();
+    const name = String(r[4] || "").trim();
+
+    if (filterDate && dateStr !== filterDate) continue;
+    if (filterQuery) {
+      const hay = (empId + " " + name + " " + String(r[5] || "") + " " + String(r[6] || "")).toLowerCase();
+      if (hay.indexOf(filterQuery) === -1) continue;
     }
-    logs.push(item);
+
+    logs.push({
+      date: dateStr,
+      time: timeStr,
+      empId: empId,
+      name: name,
+      punchType: String(r[5] || ""),
+      workMode: String(r[6] || ""),
+      gpsCoords: String(r[7] || ""),
+      gpsAddress: String(r[8] || ""),
+      ipAddress: String(r[9] || ""),
+      ipLocation: String(r[10] || ""),
+      remarks: String(r[11] || "")
+    });
   }
 
-  return jsonResponse({ success: true, logs });
+  logs.reverse();
+  return jsonResponse({ success: true, logs: logs });
 }
 
-function handleAdminSaveEmployee(body) {
-  if (!verifyAdminPin(body.adminPin)) {
-    return jsonResponse({ success: false, message: "Invalid Admin PIN." });
+function handleAdminSaveEmployee(ss, payload) {
+  const adminPin = String(payload.adminPin || "").trim();
+  const expectedPin = getAdminPin(ss);
+
+  if (!adminPin || adminPin !== expectedPin) {
+    return jsonResponse({ success: false, message: "Unauthorized: Invalid Admin PIN." });
   }
 
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const empSheet = ss.getSheetByName(SHEET_EMPLOYEES);
-  const empId = String(body.empId || "").trim().toUpperCase();
-  const name = String(body.name || "").trim();
-  const dept = String(body.department || "").trim();
-  const pin = String(body.pin || "").trim();
+  const empId = String(payload.empId || "").trim().toUpperCase();
+  const fullName = String(payload.name || "").trim();
+  const department = String(payload.department || "").trim();
+  const pin = String(payload.pin || "").trim();
 
-  if (!empId || !name) {
+  if (!empId || !fullName) {
     return jsonResponse({ success: false, message: "Employee ID and Full Name are required." });
   }
 
-  const rows = empSheet.getDataRange().getValues();
-  for (let i = 1; i < rows.length; i++) {
-    if (String(rows[i][0]).trim().toUpperCase() === empId) {
-      empSheet.getRange(i + 1, 2, 1, 4).setValues([[name, dept, pin, "ACTIVE"]]);
-      return jsonResponse({ success: true, message: `Updated employee ${empId}.` });
-    }
+  let empSheet = ss.getSheetByName(SHEET_EMPLOYEES);
+  if (!empSheet) {
+    setupDatabase();
+    empSheet = ss.getSheetByName(SHEET_EMPLOYEES);
   }
 
-  empSheet.appendRow([empId, name, dept, pin, "ACTIVE"]);
-  return jsonResponse({ success: true, message: `Added employee ${empId}.` });
-}
-
-/* ==========================================================================
-   HELPERS
-   ========================================================================== */
-function verifyAdminPin(pin) {
-  const settings = getSettingsMap();
-  const expected = String(settings.ADMIN_PIN || DEFAULT_ADMIN_PIN).trim();
-  return String(pin || "").trim() === expected;
-}
-
-function getSettingsMap() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const setSheet = ss.getSheetByName(SHEET_SETTINGS);
-  const rows = setSheet.getDataRange().getValues();
-  const map = {};
-  for (let i = 1; i < rows.length; i++) {
-    map[String(rows[i][0]).trim()] = String(rows[i][1]).trim();
+  const existing = findEmployee(ss, empId);
+  if (existing) {
+    empSheet.getRange(existing.rowIndex, 1, 1, 5).setValues([
+      [empId, fullName, department, pin, "ACTIVE"]
+    ]);
+    return jsonResponse({ success: true, message: "Updated employee " + empId + " (" + fullName + ")." });
+  } else {
+    empSheet.appendRow([empId, fullName, department, pin, "ACTIVE"]);
+    return jsonResponse({ success: true, message: "Added new employee " + empId + " (" + fullName + ")." });
   }
-  return map;
-}
-
-function findEmployee(empSheet, empId) {
-  const rows = empSheet.getDataRange().getValues();
-  for (let i = 1; i < rows.length; i++) {
-    if (String(rows[i][0]).trim().toUpperCase() === empId) {
-      return {
-        empId: String(rows[i][0]).trim(),
-        name: String(rows[i][1]).trim(),
-        department: String(rows[i][2]).trim(),
-        pin: String(rows[i][3]).trim(),
-        status: String(rows[i][4]).trim().toUpperCase()
-      };
-    }
-  }
-  return null;
-}
-
-function mapRowToLogObject(row, tz) {
-  return {
-    timestampIso: row[0],
-    date: formatCellDate(row[1], tz),
-    time: String(row[2]),
-    empId: String(row[3]),
-    name: String(row[4]),
-    punchType: String(row[5]),
-    workMode: String(row[6]),
-    gpsCoords: String(row[7]),
-    gpsAddress: String(row[8]),
-    ipAddress: String(row[9]),
-    ipLocation: String(row[10]),
-    remarks: String(row[11] || "")
-  };
-}
-
-function formatCellDate(val, tz) {
-  if (val instanceof Date) {
-    return Utilities.formatDate(val, tz, "yyyy-MM-dd");
-  }
-  return String(val);
-}
-
-function jsonResponse(obj) {
-  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(
-    ContentService.MimeType.JSON
-  );
 }
